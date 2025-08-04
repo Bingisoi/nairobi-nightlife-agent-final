@@ -1,0 +1,190 @@
+import os
+from aiohttp import web, ClientSession
+import json
+import asyncio
+from datetime import datetime
+
+class WebNightlifeAgent:
+    def __init__(self):
+        self.serper_api_key = "405cf53702bd549d6284ce587fbe5f6eee97b5dd"
+    
+    async def search_events(self, query):
+        url = "https://google.serper.dev/search"
+        headers = {
+            "X-API-KEY": self.serper_api_key,
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "q": f"Nairobi nightlife {query}",
+            "num": 5,
+            "gl": "ke"
+        }
+        
+        try:
+            async with ClientSession() as session:
+                async with session.post(url, headers=headers, json=payload) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        return data.get("organic", [])
+        except Exception as e:
+            print(f"Search error: {e}")
+        return []
+    
+    def generate_response(self, query, results):
+        response = f"🌃 **Nairobi Nightlife for '{query}'**\n\n"
+        
+        if "westlands" in query.lower():
+            response += """🔥 **Tonight in Westlands:**
+
+🎵 **Space Lounge**
+- Entry: KES 1,500-2,000
+- Music: Afrobeats, Hip-Hop
+- Best Time: 9PM-2AM
+
+🍸 **Alchemist Bar**
+- Entry: KES 2,000-3,000  
+- Music: House, Deep House
+- Best Time: 8PM-1AM"""
+
+        elif "afrobeats" in query.lower():
+            response += """🎵 **Best Afrobeats Venues:**
+
+👑 **Space Lounge** - Best DJs in town
+🔥 **Kiza Lounge** - Upmarket experience
+💫 **Gipsy Bar** - Authentic vibes
+🎉 **Club Vayu** - Massive dance floor"""
+
+        else:
+            response += """🌃 **Popular Spots:**
+
+🎵 **Space Lounge**: Afrobeats, KES 1,500
+🍸 **Kiza Lounge**: RnB/Jazz, KES 2,000
+🎯 **Alchemist**: House music, KES 2,500"""
+        
+        response += f"\n\n📊 Live Results: {len(results)} found"
+        response += "\n🚗 Transport: Uber/Bolt available"
+        response += "\n💡 Check venue social media for events!"
+        
+        return response
+
+agent = WebNightlifeAgent()
+
+async def handle_query(request):
+    try:
+        data = await request.json()
+        query = data.get('query', 'Nairobi nightlife')
+        
+        results = await agent.search_events(query)
+        response = agent.generate_response(query, results)
+        
+        return web.json_response({
+            'status': 'success',
+            'query': query,
+            'response': response
+        })
+    except Exception as e:
+        return web.json_response({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+async def serve_html(request):
+    html = """<!DOCTYPE html>
+<html>
+<head>
+    <title>Nairobi Nightlife Intelligence</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body { font-family: Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; margin: 0; min-height: 100vh; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .header { text-align: center; margin-bottom: 40px; }
+        .search-box { display: flex; gap: 10px; margin-bottom: 20px; }
+        .search-input { flex: 1; padding: 15px; border: none; border-radius: 25px; font-size: 16px; outline: none; }
+        .search-btn { padding: 15px 30px; background: #ff6b35; color: white; border: none; border-radius: 25px; cursor: pointer; font-weight: bold; }
+        .search-btn:hover { background: #e55a30; }
+        .results { background: rgba(255,255,255,0.1); padding: 20px; border-radius: 15px; margin-top: 20px; white-space: pre-line; }
+        .suggestions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+        .suggestion { padding: 8px 16px; background: rgba(255,255,255,0.2); border-radius: 15px; cursor: pointer; font-size: 14px; transition: background-color 0.3s; }
+        .suggestion:hover { background: rgba(255,255,255,0.3); }
+        @media (max-width: 600px) {
+            .search-box { flex-direction: column; }
+            .suggestions { justify-content: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🌃 Nairobi Nightlife Intelligence</h1>
+            <p>Your AI-powered guide to the best nights out</p>
+        </div>
+        
+        <div class="search-box">
+            <input type="text" class="search-input" id="queryInput" placeholder="What kind of night are you looking for?">
+            <button class="search-btn" onclick="searchNightlife()">Find Events</button>
+        </div>
+        
+        <div class="suggestions">
+            <div class="suggestion" onclick="quickSearch('Tonight in Westlands')">Tonight in Westlands</div>
+            <div class="suggestion" onclick="quickSearch('Afrobeats clubs')">Afrobeats Clubs</div>
+            <div class="suggestion" onclick="quickSearch('Cheap drinks')">Budget Friendly</div>
+            <div class="suggestion" onclick="quickSearch('Live music')">Live Music</div>
+        </div>
+        
+        <div class="results" id="results" style="display:none;"></div>
+    </div>
+
+    <script>
+        function quickSearch(query) {
+            document.getElementById('queryInput').value = query;
+            searchNightlife();
+        }
+        
+        async function searchNightlife() {
+            const query = document.getElementById('queryInput').value || 'Nairobi nightlife';
+            const results = document.getElementById('results');
+            
+            results.style.display = 'block';
+            results.innerHTML = '🔍 Searching for the hottest spots...';
+            
+            try {
+                const response = await fetch('/api/query', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({query: query})
+                });
+                
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    results.innerHTML = data.response;
+                } else {
+                    results.innerHTML = '❌ Error: ' + data.message;
+                }
+            } catch (error) {
+                results.innerHTML = '❌ Connection error. Please try again.';
+                console.error('Error:', error);
+            }
+        }
+        
+        document.getElementById('queryInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                searchNightlife();
+            }
+        });
+    </script>
+</body>
+</html>"""
+    return web.Response(text=html, content_type='text/html')
+
+def create_app():
+    app = web.Application()
+    app.router.add_get('/', serve_html)
+    app.router.add_post('/api/query', handle_query)
+    return app
+
+if __name__ == '__main__':
+    app = create_app()
+    port = int(os.environ.get('PORT', 8080))
+    print(f"Starting server on port {port}")
+    web.run_app(app, host='0.0.0.0', port=port)
